@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "AMTech AutoMarcador IG",
+  "short_name": "AMTech IG",
+  "version": "1.0.0",
+  "description": "Capture perfis do Instagram Web e marque-os automaticamente em comentários de publicações e Reels com travas anti-bloqueio. Por AMTech (@AMTech.ofc).",
+  "author": "AMTech (@AMTech.ofc)",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.instagram.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AMTech AutoMarcador IG",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.instagram.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "overlay.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
