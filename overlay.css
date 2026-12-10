@@ -288,3 +288,17 @@
   color: #0ea5e9 !important;
   font-weight: 700 !important;
 }
+
+/* Mobile / Compact Viewport (Mises / Kiwi Browser on Android) */
+@media (max-width: 520px) {
+  #amtech-hud-root {
+    right: 10px !important;
+    bottom: 10px !important;
+    width: calc(100vw - 20px) !important;
+    max-width: 320px !important;
+  }
+
+  #amtech-hud-root.amtech-hud-minimized {
+    width: 210px !important;
+  }
+}

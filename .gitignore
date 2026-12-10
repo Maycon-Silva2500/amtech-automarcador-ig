@@ -2,5 +2,6 @@
 Thumbs.db
 *.log
 *.zip
+!dist/amtech-automarcador-ig.zip
 *.crx
 *.pem
