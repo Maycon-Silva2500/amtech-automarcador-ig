@@ -100,8 +100,13 @@
 
   // Helpers
   function normalizeUsername(raw) {
-    return String(raw || '')
-      .trim()
+    let val = String(raw || '').trim();
+    // Support full Instagram profile URLs (e.g. https://www.instagram.com/usuario/?hl=pt)
+    const urlMatch = val.match(/instagram\.com\/([a-zA-Z0-9._]+)/i);
+    if (urlMatch) {
+      val = urlMatch[1];
+    }
+    return val
       .replace(/^@+/, '')
       .replace(/[^a-zA-Z0-9._]/g, '')
       .toLowerCase();

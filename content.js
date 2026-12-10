@@ -63,8 +63,12 @@
   }
 
   function normalizeUsername(raw) {
-    return String(raw || '')
-      .trim()
+    let val = String(raw || '').trim();
+    const urlMatch = val.match(/instagram\.com\/([a-zA-Z0-9._]+)/i);
+    if (urlMatch) {
+      val = urlMatch[1];
+    }
+    return val
       .replace(/^@+/, '')
       .replace(/[^a-zA-Z0-9._]/g, '')
       .toLowerCase();
@@ -84,11 +88,18 @@
     const headers = {
       'x-ig-app-id': IG_APP_ID,
       'x-requested-with': 'XMLHttpRequest',
+      'x-asbd-id': '129477',
       accept: '*/*',
     };
     const csrf = getCookie('csrftoken');
     if (csrf) {
       headers['x-csrftoken'] = csrf;
+    }
+    try {
+      const claim = window.sessionStorage.getItem('www-claim-v2');
+      if (claim) headers['x-ig-www-claim'] = claim;
+    } catch (_) {
+      // Ignore sessionStorage restrictions
     }
     return headers;
   }
@@ -105,7 +116,7 @@
   }
 
   // =========================================================================
-  // Logged-in User Detection
+  // Logged-in User Detection & Multi-Fallback User ID Resolution
   // =========================================================================
 
   function detectUsernameFromDOM() {
@@ -132,6 +143,16 @@
       }
     }
 
+    // Strategy 3: Embedded JSON scripts in page (works even on mobile/collapsed nav)
+    const scripts = document.querySelectorAll('script[type="application/json"]');
+    for (const sc of scripts) {
+      const txt = sc.textContent || '';
+      if (txt.includes('"username"') && (txt.includes('"viewer"') || txt.includes('"viewerId"'))) {
+        const m = txt.match(/"viewer"\s*:\s*\{[^}]*"username"\s*:\s*"([a-zA-Z0-9._]+)"/);
+        if (m) return normalizeUsername(m[1]);
+      }
+    }
+
     return '';
   }
 
@@ -139,7 +160,7 @@
     const fromDom = detectUsernameFromDOM();
     if (fromDom) return fromDom;
 
-    // Strategy 3: Query Instagram Web API using ds_user_id cookie
+    // Strategy 4: Query Instagram Web API using ds_user_id cookie
     const dsUserId = getCookie('ds_user_id');
     if (dsUserId) {
       try {
@@ -160,6 +181,124 @@
     }
 
     return '';
+  }
+
+  function extractUserIdFromText(htmlOrJson, cleanUser) {
+    if (!htmlOrJson) return null;
+    const escaped = cleanUser.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const patterns = [
+      new RegExp(`"id"\\s*:\\s*"(\\d{5,})"\\s*,\\s*"username"\\s*:\\s*"${escaped}"`, 'i'),
+      new RegExp(`"username"\\s*:\\s*"${escaped}"[^}]{0,220}?"id"\\s*:\\s*"(\\d{5,})"`, 'i'),
+      new RegExp(`"pk"\\s*:\\s*"?(\\d{5,})"?[^}]{0,220}?"username"\\s*:\\s*"${escaped}"`, 'i'),
+      /"profile_id"\s*:\s*"(\d{5,})"/,
+      /"profilePage_(\d{5,})"/,
+    ];
+    for (const re of patterns) {
+      const m = htmlOrJson.match(re);
+      if (m && m[1]) return m[1];
+    }
+    return null;
+  }
+
+  async function resolveUserId(cleanUser) {
+    // 1. Fast path: if target is the logged-in account, use ds_user_id cookie directly
+    const dsUserId = getCookie('ds_user_id');
+    if (dsUserId) {
+      const domUser = detectUsernameFromDOM();
+      if (domUser && domUser === cleanUser) {
+        return dsUserId;
+      }
+      // Verify via /users/{ds_user_id}/info/ if DOM didn't have it
+      if (!domUser) {
+        try {
+          const meRes = await fetch(`https://www.instagram.com/api/v1/users/${encodeURIComponent(dsUserId)}/info/`, {
+            method: 'GET',
+            credentials: 'include',
+            headers: getIgHeaders(),
+          });
+          if (meRes.ok) {
+            const meJson = await meRes.json();
+            if (normalizeUsername(meJson?.user?.username) === cleanUser) {
+              return dsUserId;
+            }
+          }
+        } catch (_) {
+          // Continue to next strategies
+        }
+      }
+    }
+
+    // 2. Standard web_profile_info endpoint
+    try {
+      const profileUrl = `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(cleanUser)}`;
+      const profileRes = await fetch(profileUrl, {
+        method: 'GET',
+        credentials: 'include',
+        headers: getIgHeaders(),
+      });
+      if (profileRes.status === 401 || profileRes.status === 403) {
+        throw new Error('Sessão expirada ou sem permissão. Verifique se você está logado no Instagram.');
+      }
+      if (profileRes.status === 429) {
+        throw new Error('Instagram limitou temporariamente as requisições (429). Aguarde alguns minutos.');
+      }
+      if (profileRes.ok) {
+        const profileJson = await profileRes.json();
+        const id = profileJson?.data?.user?.id;
+        if (id) return String(id);
+      }
+    } catch (err) {
+      if (err.message && (err.message.includes('Sessão expirada') || err.message.includes('429'))) {
+        throw err;
+      }
+    }
+
+    // 3. Fallback: Instagram Web topsearch API (very reliable when web_profile_info returns 404)
+    try {
+      const searchUrl = `https://www.instagram.com/api/v1/web/search/topsearch/?context=blended&query=${encodeURIComponent(cleanUser)}`;
+      const searchRes = await fetch(searchUrl, {
+        method: 'GET',
+        credentials: 'include',
+        headers: getIgHeaders(),
+      });
+      if (searchRes.ok) {
+        const searchJson = await searchRes.json();
+        const users = Array.isArray(searchJson?.users) ? searchJson.users : [];
+        const exact = users.find((item) => normalizeUsername(item?.user?.username) === cleanUser);
+        if (exact?.user?.pk) {
+          return String(exact.user.pk);
+        }
+      }
+    } catch (_) {
+      // Continue to HTML fallback
+    }
+
+    // 4. Fallback: Parse current page scripts if user is already viewing instagram.com/<cleanUser>/
+    const currentPathUser = normalizeUsername(window.location.pathname.split('/').filter(Boolean)[0] || '');
+    if (currentPathUser === cleanUser) {
+      const scripts = document.querySelectorAll('script[type="application/json"]');
+      for (const sc of scripts) {
+        const foundId = extractUserIdFromText(sc.textContent || '', cleanUser);
+        if (foundId) return foundId;
+      }
+    }
+
+    // 5. Fallback: Fetch profile HTML directly and extract profile_id
+    try {
+      const pageRes = await fetch(`https://www.instagram.com/${encodeURIComponent(cleanUser)}/`, {
+        method: 'GET',
+        credentials: 'include',
+      });
+      if (pageRes.ok) {
+        const html = await pageRes.text();
+        const foundId = extractUserIdFromText(html, cleanUser);
+        if (foundId) return foundId;
+      }
+    } catch (_) {
+      // Fall through to error
+    }
+
+    throw new Error(`Perfil @${cleanUser} não encontrado. Confira se o @ está correto (sem espaços) e se você está logado no Instagram.`);
   }
 
   // =========================================================================
@@ -196,31 +335,7 @@
       try {
         report(`Consultando @${cleanUser}...`);
 
-        const profileUrl = `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(cleanUser)}`;
-        const profileRes = await fetch(profileUrl, {
-          method: 'GET',
-          credentials: 'include',
-          headers: getIgHeaders(),
-        });
-
-        if (profileRes.status === 401 || profileRes.status === 403) {
-          throw new Error('Sessão expirada ou sem permissão. Verifique se você está logado no Instagram.');
-        }
-        if (profileRes.status === 404) {
-          throw new Error(`Perfil @${cleanUser} não encontrado.`);
-        }
-        if (profileRes.status === 429) {
-          throw new Error('Instagram limitou temporariamente as requisições (429). Aguarde alguns minutos.');
-        }
-        if (!profileRes.ok) {
-          throw new Error(`Erro ao consultar perfil (HTTP ${profileRes.status}).`);
-        }
-
-        const profileJson = await profileRes.json();
-        const userId = profileJson?.data?.user?.id;
-        if (!userId) {
-          throw new Error(`Não foi possível obter o ID de @${cleanUser}. Verifique se o perfil é acessível.`);
-        }
+        const userId = await resolveUserId(cleanUser);
 
         const label = type === 'followers' ? 'seguidores' : 'seguindo';
         let nextMaxId = null;
