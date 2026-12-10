@@ -33,11 +33,11 @@ amtech-automarcador-ig/
 
 ## Download Direto (.zip)
 
-- **Baixar extensão pronta:** [`amtech-automarcador-ig.zip`](https://github.com/Maycon-Silva2500/amtech-automarcador-ig/releases/latest/download/amtech-automarcador-ig.zip) (também disponível em [`dist/amtech-automarcador-ig.zip`](dist/amtech-automarcador-ig.zip)).
+- **Baixar extensão pronta:** [`amtech-automarcador-ig.zip`](https://github.com/Maycon-Silva2500/amtech-automarcador-ig/raw/main/dist/amtech-automarcador-ig.zip) (também disponível em [`dist/amtech-automarcador-ig.zip`](dist/amtech-automarcador-ig.zip)).
 
 ## Como Instalar no Google Chrome (Computador)
 
-1. Baixe o arquivo [`amtech-automarcador-ig.zip`](https://github.com/Maycon-Silva2500/amtech-automarcador-ig/releases/latest/download/amtech-automarcador-ig.zip) e extraia a pasta no seu computador.
+1. Baixe o arquivo [`amtech-automarcador-ig.zip`](https://github.com/Maycon-Silva2500/amtech-automarcador-ig/raw/main/dist/amtech-automarcador-ig.zip) e extraia a pasta no seu computador.
 2. Abra o Google Chrome e acesse `chrome://extensions`.
 3. Ative o **Modo do desenvolvedor** (canto superior direito).
 4. Clique em **Carregar sem compactação** (*Load unpacked*).
@@ -46,7 +46,7 @@ amtech-automarcador-ig/
 
 ## Como Instalar no Android (Mises Browser / Kiwi Browser)
 
-1. Baixe o arquivo [`amtech-automarcador-ig.zip`](https://github.com/Maycon-Silva2500/amtech-automarcador-ig/releases/latest/download/amtech-automarcador-ig.zip) no celular.
+1. Baixe o arquivo [`amtech-automarcador-ig.zip`](https://github.com/Maycon-Silva2500/amtech-automarcador-ig/raw/main/dist/amtech-automarcador-ig.zip) no celular.
 2. Abra o **Mises Browser** ou **Kiwi Browser** e acesse a aba de **Extensões**.
 3. Ative o **Modo do desenvolvedor** e importe o arquivo `.zip` diretamente.
 4. Ao acessar `instagram.com`, ative **Versão para computador** (*Desktop site*) no menu do navegador.
