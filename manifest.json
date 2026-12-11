@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AMTech AutoMarcador IG",
   "short_name": "AMTech IG",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Capture perfis do Instagram Web e marque-os automaticamente em comentários de publicações e Reels com travas anti-bloqueio. Por AMTech (@AMTech.ofc).",
   "author": "AMTech (@AMTech.ofc)",
   "permissions": [

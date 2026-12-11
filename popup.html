@@ -19,7 +19,7 @@
         </div>
         <div class="brand-text">
           <h1>AMTech AutoMarcador IG</h1>
-          <span class="brand-sub">Automação Inteligente • v1.0</span>
+          <span class="brand-sub">Automação Inteligente • v1.1</span>
         </div>
       </div>
       <div id="connection-pill" class="pill pill-idle" title="Status da aba do Instagram">
@@ -162,7 +162,18 @@
 
       <!-- TAB 2: LISTA -->
       <section id="panel-list" class="panel" role="tabpanel">
-        <div class="card">
+        <!-- Sub-tabs: Prontos vs Já Marcados -->
+        <div class="segmented" role="tablist" aria-label="Visualização da lista">
+          <button type="button" class="seg-btn list-subtab active" data-subtab="ready">
+            Prontos (<span id="subtab-ready-count">0</span>)
+          </button>
+          <button type="button" class="seg-btn list-subtab" data-subtab="tagged">
+            Já Marcados (<span id="subtab-tagged-count">0</span>)
+          </button>
+        </div>
+
+        <!-- Add manual (visible on Ready subtab) -->
+        <div id="manual-add-card" class="card">
           <div class="card-title">
             <span>Adicionar Perfis Manualmente</span>
           </div>
@@ -178,7 +189,8 @@
           </div>
         </div>
 
-        <div class="card list-card">
+        <!-- Ready Profiles Card -->
+        <div id="ready-list-card" class="card list-card">
           <div class="list-toolbar">
             <div class="search-wrap">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -216,8 +228,50 @@
               <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
               <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
             </svg>
-            <p>Nenhum perfil na lista.</p>
+            <p>Nenhum perfil pronto na lista.</p>
             <span>Capture na aba anterior ou adicione manualmente.</span>
+          </div>
+        </div>
+
+        <!-- Already Tagged History Card -->
+        <div id="tagged-list-card" class="card list-card hidden">
+          <div class="list-toolbar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input id="input-search-tagged" type="text" placeholder="Buscar já marcados..." autocomplete="off" />
+            </div>
+            <button id="btn-copy-tagged" class="btn-icon" type="button" title="Copiar perfis já marcados">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+            <button id="btn-clear-tagged" class="btn-icon btn-icon-danger" type="button" title="Limpar histórico de marcados">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                <path d="M10 11v6"></path>
+                <path d="M14 11v6"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="list-meta list-meta-row">
+            <span id="tagged-summary">0 perfis marcados no histórico</span>
+            <button id="btn-clear-post-tagged" class="btn-link hidden" type="button">Limpar só este post</button>
+          </div>
+
+          <ul id="tagged-list" class="profile-list" aria-label="Perfis já marcados"></ul>
+
+          <div id="tagged-empty" class="empty-state">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <p>Nenhum perfil marcado ainda.</p>
+            <span>Os perfis marcados aparecerão aqui automaticamente.</span>
           </div>
         </div>
       </section>
@@ -237,6 +291,32 @@
             </button>
             <button id="btn-restart-start" class="btn btn-secondary btn-sm" type="button">
               Reiniciar do zero
+            </button>
+          </div>
+        </div>
+
+        <!-- Anti-Repeat Protection Card -->
+        <div class="card">
+          <div class="card-title">
+            <span>Controle de Repetição</span>
+            <span id="skipped-tagged-badge" class="safe-tag">0 pulados</span>
+          </div>
+
+          <label class="toggle-row" for="toggle-skip-tagged">
+            <div class="toggle-info">
+              <span>Não marcar pessoas repetidas</span>
+              <small>Pula automaticamente quem já foi marcado</small>
+            </div>
+            <input id="toggle-skip-tagged" type="checkbox" checked />
+            <span class="toggle-switch"></span>
+          </label>
+
+          <div id="skip-scope-wrap" class="segmented" role="radiogroup" aria-label="Escopo de não repetição">
+            <button type="button" class="seg-btn scope-btn active" data-scope="post">
+              Nesta publicação
+            </button>
+            <button type="button" class="seg-btn scope-btn" data-scope="global">
+              Em qualquer post
             </button>
           </div>
         </div>

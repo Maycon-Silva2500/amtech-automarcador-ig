@@ -681,6 +681,13 @@ textarea {
   color: var(--text-muted);
 }
 
+.list-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .profile-list {
   list-style: none;
   max-height: 230px;
@@ -694,6 +701,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   background: var(--bg-input);
@@ -701,9 +709,23 @@ textarea {
   font-size: 12px;
 }
 
+.profile-item-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .profile-item-name {
   color: var(--text-main);
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-item-sub {
+  font-size: 10px;
+  color: var(--text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

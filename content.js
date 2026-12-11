@@ -12,6 +12,7 @@
   const STORAGE_KEYS = {
     RAW_PROFILES: 'amtech_raw_profiles',
     PROGRESS: 'amtech_progress',
+    TAGGED_HISTORY: 'amtech_tagged_history',
   };
 
   const BLOCK_PATTERNS = [
@@ -824,6 +825,68 @@
     return parts.join(' ');
   }
 
+  function extractPostKey(urlStr) {
+    try {
+      const u = new URL(urlStr || window.location.href);
+      const m = u.pathname.match(/\/(p|reel|tv)\/([^/]+)/i);
+      if (m) return `/${m[1].toLowerCase()}/${m[2]}/`;
+      const p = u.pathname.replace(/\/+$/, '');
+      return p ? `${p}/` : '/geral/';
+    } catch (_) {
+      return '/geral/';
+    }
+  }
+
+  async function loadTaggedHistory() {
+    const data = await chrome.storage.local.get(STORAGE_KEYS.TAGGED_HISTORY);
+    const raw = data[STORAGE_KEYS.TAGGED_HISTORY];
+    return raw && typeof raw === 'object' ? raw : {};
+  }
+
+  async function getTaggedSet(scope, postKey) {
+    const history = await loadTaggedHistory();
+    const set = new Set();
+    if (scope === 'global') {
+      for (const entry of Object.values(history)) {
+        if (entry && entry.users && typeof entry.users === 'object') {
+          for (const u of Object.keys(entry.users)) set.add(normalizeUsername(u));
+        }
+      }
+    } else {
+      const entry = history[postKey];
+      if (entry && entry.users && typeof entry.users === 'object') {
+        for (const u of Object.keys(entry.users)) set.add(normalizeUsername(u));
+      }
+    }
+    return set;
+  }
+
+  async function recordTaggedProfiles(usernames, postUrl) {
+    if (!Array.isArray(usernames) || usernames.length === 0) return;
+    const postKey = extractPostKey(postUrl);
+    const history = await loadTaggedHistory();
+    const existing = history[postKey] && typeof history[postKey] === 'object'
+      ? history[postKey]
+      : { postUrl, updatedAt: Date.now(), users: {} };
+
+    const now = Date.now();
+    for (const u of usernames) {
+      const norm = normalizeUsername(u);
+      if (norm) {
+        existing.users[norm] = now;
+      }
+    }
+    existing.postUrl = postUrl;
+    existing.updatedAt = now;
+    history[postKey] = existing;
+
+    await chrome.storage.local.set({ [STORAGE_KEYS.TAGGED_HISTORY]: history });
+    safeSendMessage({
+      type: 'AMTECH_HISTORY_UPDATED',
+      postKey,
+    });
+  }
+
   async function saveProgress(lastBlockIndex, totalBlocks, taggedCount, totalProfiles) {
     const progress = {
       lastBlockIndex,
@@ -925,11 +988,6 @@
       };
     }
 
-    const cleanProfiles = Array.from(new Set((profiles || []).map(normalizeUsername).filter(Boolean)));
-    if (cleanProfiles.length === 0) {
-      return { ok: false, error: 'Lista de perfis vazia.' };
-    }
-
     const safeSettings = {
       mentionsPerComment: Math.max(1, Number(settings?.mentionsPerComment) || 3),
       prefix: String(settings?.prefix || '').trim(),
@@ -939,7 +997,26 @@
       baseIntervalSec: Math.max(20, Number(settings?.baseIntervalSec) || 45),
       cooldownEvery: Math.max(1, Number(settings?.cooldownEvery) || 10),
       cooldownMinutes: Math.max(1, Number(settings?.cooldownMinutes) || 10),
+      skipAlreadyTagged: settings?.skipAlreadyTagged !== false,
+      skipScope: settings?.skipScope === 'global' ? 'global' : 'post',
     };
+
+    let cleanProfiles = Array.from(new Set((profiles || []).map(normalizeUsername).filter(Boolean)));
+    const postKey = extractPostKey(window.location.href);
+
+    if (safeSettings.skipAlreadyTagged) {
+      const alreadyTagged = await getTaggedSet(safeSettings.skipScope, postKey);
+      cleanProfiles = cleanProfiles.filter((u) => !alreadyTagged.has(u));
+    }
+
+    if (cleanProfiles.length === 0) {
+      return {
+        ok: false,
+        error: safeSettings.skipAlreadyTagged
+          ? 'Todos os perfis da lista já foram marcados! Veja na aba Lista → Já Marcados.'
+          : 'Lista de perfis vazia.',
+      };
+    }
 
     const blocks = buildBlocks(cleanProfiles, safeSettings.mentionsPerComment);
     const startIdx = Math.max(0, Math.min(Number(startBlockIndex) || 0, blocks.length));
@@ -1018,6 +1095,9 @@
 
           taggedCount += block.length;
           sentSinceCooldown += 1;
+
+          // Record tagged profiles in permanent history so they won't be tagged again
+          await recordTaggedProfiles(block, window.location.href);
 
           // Save smart resume progress
           await saveProgress(i + 1, blocks.length, taggedCount, cleanProfiles.length);
@@ -1123,6 +1203,7 @@
         isPaused: runtime.isPaused,
         isCapturing: runtime.isCapturing,
         detectedUsername: detectUsernameFromDOM(),
+        postKey: extractPostKey(window.location.href),
         statusText: runtime.statusText,
         currentBlock: runtime.currentBlock,
         totalBlocks: runtime.totalBlocks,

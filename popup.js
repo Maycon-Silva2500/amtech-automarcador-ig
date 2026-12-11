@@ -8,6 +8,7 @@
     BLACKLIST: 'amtech_blacklist',
     SETTINGS: 'amtech_settings',
     PROGRESS: 'amtech_progress',
+    TAGGED_HISTORY: 'amtech_tagged_history',
   };
 
   const DEFAULT_EMOJIS = ['🔥', '🚀', '👏', '🙌', '✨', '⚡', '🎯', '💥'];
@@ -22,20 +23,26 @@
     baseIntervalSec: 45,
     cooldownEvery: 10,
     cooldownMinutes: 10,
+    skipAlreadyTagged: true,
+    skipScope: 'post', // 'post' | 'global'
   };
 
   // State
   let state = {
     rawProfiles: [],
     blacklistText: '',
+    taggedHistory: {},
     settings: { ...DEFAULT_SETTINGS },
     progress: null,
     isInstagramTab: false,
     activeTabId: null,
+    currentPostKey: '',
     isCapturing: false,
     isRunning: false,
     isPaused: false,
+    listSubtab: 'ready', // 'ready' | 'tagged'
     searchQuery: '',
+    taggedSearchQuery: '',
   };
 
   // DOM References
@@ -53,7 +60,7 @@
     // Capture tab
     btnDetectUser: document.getElementById('btn-detect-user'),
     inputUsername: document.getElementById('input-username'),
-    segButtons: document.querySelectorAll('.seg-btn'),
+    segButtons: document.querySelectorAll('.seg-btn[data-type]'),
     btnCapture: document.getElementById('btn-capture'),
     btnCancelCapture: document.getElementById('btn-cancel-capture'),
     captureProgressBox: document.getElementById('capture-progress-box'),
@@ -66,6 +73,12 @@
     statReady: document.getElementById('stat-ready'),
 
     // List tab
+    listSubtabs: document.querySelectorAll('.list-subtab'),
+    subtabReadyCount: document.getElementById('subtab-ready-count'),
+    subtabTaggedCount: document.getElementById('subtab-tagged-count'),
+    manualAddCard: document.getElementById('manual-add-card'),
+    readyListCard: document.getElementById('ready-list-card'),
+    taggedListCard: document.getElementById('tagged-list-card'),
     inputManualProfiles: document.getElementById('input-manual-profiles'),
     btnAddManual: document.getElementById('btn-add-manual'),
     inputSearchList: document.getElementById('input-search-list'),
@@ -75,12 +88,25 @@
     profileList: document.getElementById('profile-list'),
     listEmpty: document.getElementById('list-empty'),
 
+    // Tagged history sub-tab
+    inputSearchTagged: document.getElementById('input-search-tagged'),
+    btnCopyTagged: document.getElementById('btn-copy-tagged'),
+    btnClearTagged: document.getElementById('btn-clear-tagged'),
+    btnClearPostTagged: document.getElementById('btn-clear-post-tagged'),
+    taggedSummary: document.getElementById('tagged-summary'),
+    taggedList: document.getElementById('tagged-list'),
+    taggedEmpty: document.getElementById('tagged-empty'),
+
     // Run tab
     resumeCard: document.getElementById('resume-card'),
     resumeBadge: document.getElementById('resume-badge'),
     resumeInfo: document.getElementById('resume-info'),
     btnResumeStart: document.getElementById('btn-resume-start'),
     btnRestartStart: document.getElementById('btn-restart-start'),
+    skippedTaggedBadge: document.getElementById('skipped-tagged-badge'),
+    toggleSkipTagged: document.getElementById('toggle-skip-tagged'),
+    skipScopeWrap: document.getElementById('skip-scope-wrap'),
+    scopeButtons: document.querySelectorAll('.scope-btn'),
     blocksPreviewBadge: document.getElementById('blocks-preview-badge'),
     mentionChips: document.querySelectorAll('.chip[data-mentions]'),
     inputPrefix: document.getElementById('input-prefix'),
@@ -112,6 +138,32 @@
       .toLowerCase();
   }
 
+  function extractPostKey(urlStr) {
+    try {
+      const u = new URL(urlStr || '');
+      const m = u.pathname.match(/\/(p|reel|tv)\/([^/]+)/i);
+      if (m) return `/${m[1].toLowerCase()}/${m[2]}/`;
+      const p = u.pathname.replace(/\/+$/, '');
+      return p ? `${p}/` : '/geral/';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function formatShortDate(ts) {
+    if (!ts) return '';
+    try {
+      const d = new Date(ts);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const min = String(d.getMinutes()).padStart(2, '0');
+      return `${dd}/${mm} ${hh}:${min}`;
+    } catch (_) {
+      return '';
+    }
+  }
+
   function parseUsernameList(text) {
     if (!text) return [];
     const tokens = String(text)
@@ -125,9 +177,51 @@
     return new Set(parseUsernameList(state.blacklistText));
   }
 
+  function getTaggedEntriesFlattened() {
+    const entries = [];
+    const history = state.taggedHistory || {};
+    for (const [postKey, record] of Object.entries(history)) {
+      if (!record || !record.users || typeof record.users !== 'object') continue;
+      for (const [username, taggedAt] of Object.entries(record.users)) {
+        const norm = normalizeUsername(username);
+        if (!norm) continue;
+        entries.push({
+          username: norm,
+          postKey,
+          taggedAt: Number(taggedAt) || 0,
+        });
+      }
+    }
+    entries.sort((a, b) => b.taggedAt - a.taggedAt);
+    return entries;
+  }
+
+  function getAlreadyTaggedSet() {
+    const set = new Set();
+    const history = state.taggedHistory || {};
+    if (state.settings.skipScope === 'global') {
+      for (const record of Object.values(history)) {
+        if (record && record.users) {
+          for (const u of Object.keys(record.users)) set.add(normalizeUsername(u));
+        }
+      }
+    } else if (state.currentPostKey && history[state.currentPostKey]?.users) {
+      for (const u of Object.keys(history[state.currentPostKey].users)) {
+        set.add(normalizeUsername(u));
+      }
+    }
+    return set;
+  }
+
   function getFilteredProfiles() {
     const blacklist = getBlacklistSet();
-    return state.rawProfiles.filter((u) => !blacklist.has(u));
+    const skipTagged = Boolean(state.settings.skipAlreadyTagged);
+    const taggedSet = skipTagged ? getAlreadyTaggedSet() : null;
+    return state.rawProfiles.filter((u) => {
+      if (blacklist.has(u)) return false;
+      if (taggedSet && taggedSet.has(u)) return false;
+      return true;
+    });
   }
 
   function showFeedback(message, type = 'info', durationMs = 4200) {
@@ -160,6 +254,7 @@
       STORAGE_KEYS.BLACKLIST,
       STORAGE_KEYS.SETTINGS,
       STORAGE_KEYS.PROGRESS,
+      STORAGE_KEYS.TAGGED_HISTORY,
     ]);
 
     state.rawProfiles = Array.isArray(data[STORAGE_KEYS.RAW_PROFILES])
@@ -169,6 +264,10 @@
     state.blacklistText = typeof data[STORAGE_KEYS.BLACKLIST] === 'string'
       ? data[STORAGE_KEYS.BLACKLIST]
       : '';
+
+    state.taggedHistory = data[STORAGE_KEYS.TAGGED_HISTORY] && typeof data[STORAGE_KEYS.TAGGED_HISTORY] === 'object'
+      ? data[STORAGE_KEYS.TAGGED_HISTORY]
+      : {};
 
     state.settings = {
       ...DEFAULT_SETTINGS,
@@ -190,6 +289,12 @@
     });
   }
 
+  async function saveTaggedHistory() {
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.TAGGED_HISTORY]: state.taggedHistory,
+    });
+  }
+
   async function saveSettings() {
     await chrome.storage.local.set({
       [STORAGE_KEYS.SETTINGS]: state.settings,
@@ -208,10 +313,12 @@
     if (!tab || !tab.url || !tab.url.startsWith('https://www.instagram.com/')) {
       state.isInstagramTab = false;
       state.activeTabId = null;
+      state.currentPostKey = '';
       return null;
     }
     state.isInstagramTab = true;
     state.activeTabId = tab.id;
+    state.currentPostKey = extractPostKey(tab.url);
     return tab;
   }
 
@@ -248,6 +355,12 @@
       chip.classList.toggle('active', Number(chip.dataset.mentions) === Number(state.settings.mentionsPerComment));
     });
 
+    el.toggleSkipTagged.checked = state.settings.skipAlreadyTagged !== false;
+    el.skipScopeWrap.classList.toggle('hidden', !el.toggleSkipTagged.checked);
+    el.scopeButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.scope === (state.settings.skipScope || 'post'));
+    });
+
     el.inputPrefix.value = state.settings.prefix || '';
     el.inputSuffix.value = state.settings.suffix || '';
     el.toggleEmojis.checked = Boolean(state.settings.rotateEmojis);
@@ -258,14 +371,20 @@
 
   function renderStatsAndPreview() {
     const blacklistSet = getBlacklistSet();
+    const taggedSet = state.settings.skipAlreadyTagged !== false ? getAlreadyTaggedSet() : new Set();
     const filtered = getFilteredProfiles();
     const removedCount = state.rawProfiles.length - filtered.length;
+    const skippedTaggedCount = state.rawProfiles.filter((u) => !blacklistSet.has(u) && taggedSet.has(u)).length;
+    const allTaggedEntries = getTaggedEntriesFlattened();
 
     el.statRaw.textContent = String(state.rawProfiles.length);
     el.statFiltered.textContent = String(removedCount);
     el.statReady.textContent = String(filtered.length);
     el.tabListCount.textContent = String(filtered.length);
+    el.subtabReadyCount.textContent = String(filtered.length);
+    el.subtabTaggedCount.textContent = String(allTaggedEntries.length);
     el.blacklistCount.textContent = `${blacklistSet.size} na trava`;
+    el.skippedTaggedBadge.textContent = `${skippedTaggedCount} ${skippedTaggedCount === 1 ? 'pulado' : 'pulados'}`;
 
     // Blocks preview
     const perComment = Math.max(1, Number(state.settings.mentionsPerComment) || 3);
@@ -342,6 +461,89 @@
     el.profileList.appendChild(fragment);
   }
 
+  function renderTaggedList() {
+    const allEntries = getTaggedEntriesFlattened();
+    const query = state.taggedSearchQuery.trim().toLowerCase().replace(/^@/, '');
+    const visible = query
+      ? allEntries.filter((item) => item.username.includes(query) || item.postKey.toLowerCase().includes(query))
+      : allEntries;
+
+    const currentPostUsers = state.currentPostKey && state.taggedHistory[state.currentPostKey]?.users
+      ? Object.keys(state.taggedHistory[state.currentPostKey].users).length
+      : 0;
+
+    el.btnClearPostTagged.classList.toggle('hidden', currentPostUsers === 0);
+
+    el.taggedSummary.textContent = query
+      ? `Mostrando ${visible.length} de ${allEntries.length} marcados`
+      : `${allEntries.length} ${allEntries.length === 1 ? 'marcação salva' : 'marcações salvas'}${currentPostUsers > 0 ? ` (${currentPostUsers} neste post)` : ''}`;
+
+    el.taggedList.innerHTML = '';
+
+    if (visible.length === 0) {
+      el.taggedEmpty.classList.remove('hidden');
+      return;
+    }
+
+    el.taggedEmpty.classList.add('hidden');
+
+    const maxRender = 300;
+    const fragment = document.createDocumentFragment();
+
+    visible.slice(0, maxRender).forEach((item) => {
+      const li = document.createElement('li');
+      li.className = 'profile-item';
+
+      const info = document.createElement('div');
+      info.className = 'profile-item-info';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'profile-item-name';
+      nameSpan.textContent = `@${item.username}`;
+
+      const subSpan = document.createElement('span');
+      subSpan.className = 'profile-item-sub';
+      const dateStr = formatShortDate(item.taggedAt);
+      subSpan.textContent = `${item.postKey}${dateStr ? ` • ${dateStr}` : ''}`;
+
+      info.appendChild(nameSpan);
+      info.appendChild(subSpan);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'profile-item-remove';
+      removeBtn.type = 'button';
+      removeBtn.title = `Liberar @${item.username} para marcar novamente`;
+      removeBtn.textContent = '×';
+      removeBtn.dataset.username = item.username;
+      removeBtn.dataset.postKey = item.postKey;
+
+      li.appendChild(info);
+      li.appendChild(removeBtn);
+      fragment.appendChild(li);
+    });
+
+    if (visible.length > maxRender) {
+      const moreLi = document.createElement('li');
+      moreLi.className = 'profile-item';
+      moreLi.style.justifyContent = 'center';
+      moreLi.style.color = '#94a3b8';
+      moreLi.textContent = `+ ${visible.length - maxRender} registros (use a busca para filtrar)`;
+      fragment.appendChild(moreLi);
+    }
+
+    el.taggedList.appendChild(fragment);
+  }
+
+  function renderListSubtab() {
+    const isTagged = state.listSubtab === 'tagged';
+    el.listSubtabs.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.subtab === state.listSubtab);
+    });
+    el.manualAddCard.classList.toggle('hidden', isTagged);
+    el.readyListCard.classList.toggle('hidden', isTagged);
+    el.taggedListCard.classList.toggle('hidden', !isTagged);
+  }
+
   function renderResumeCard() {
     const filtered = getFilteredProfiles();
     const perComment = Math.max(1, Number(state.settings.mentionsPerComment) || 3);
@@ -396,6 +598,8 @@
   function renderAll() {
     renderStatsAndPreview();
     renderProfileList();
+    renderTaggedList();
+    renderListSubtab();
     renderRunningState();
   }
 
@@ -413,13 +617,16 @@
         state.isRunning = Boolean(res.isRunning);
         state.isPaused = Boolean(res.isPaused);
         state.isCapturing = Boolean(res.isCapturing);
+        if (res.postKey) {
+          state.currentPostKey = res.postKey;
+        }
 
         if (!state.settings.username && res.detectedUsername) {
           state.settings.username = normalizeUsername(res.detectedUsername);
           el.inputUsername.value = state.settings.username;
           await saveSettings();
         }
-        renderRunningState();
+        renderAll();
       }
     } catch (_) {
       setConnectionStatus('warn', 'Recarregue IG');
@@ -494,7 +701,12 @@
   async function startTagging(startBlockIndex = 0) {
     const profiles = getFilteredProfiles();
     if (profiles.length === 0) {
-      showFeedback('A lista de perfis está vazia. Capture ou adicione perfis antes de iniciar.', 'error');
+      showFeedback(
+        state.rawProfiles.length > 0 && state.settings.skipAlreadyTagged
+          ? 'Todos os perfis da lista já foram marcados! Veja em Lista → Já Marcados.'
+          : 'A lista de perfis está vazia. Capture ou adicione perfis antes de iniciar.',
+        'error'
+      );
       return;
     }
 
@@ -528,6 +740,8 @@
           baseIntervalSec,
           cooldownEvery,
           cooldownMinutes,
+          skipAlreadyTagged: state.settings.skipAlreadyTagged !== false,
+          skipScope: state.settings.skipScope || 'post',
         },
         startBlockIndex,
       });
@@ -562,6 +776,14 @@
       });
     });
 
+    // List sub-tabs (Prontos vs Já Marcados)
+    el.listSubtabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.listSubtab = btn.dataset.subtab;
+        renderListSubtab();
+      });
+    });
+
     // Capture controls
     el.btnDetectUser.addEventListener('click', handleDetectUser);
     el.inputUsername.addEventListener('change', async () => {
@@ -590,7 +812,7 @@
       renderResumeCard();
     });
 
-    // List tab
+    // List tab — Ready
     el.btnAddManual.addEventListener('click', async () => {
       const additions = parseUsernameList(el.inputManualProfiles.value);
       if (additions.length === 0) {
@@ -648,6 +870,75 @@
       await clearProgress();
       renderAll();
       showFeedback('Lista de perfis limpa.', 'info');
+    });
+
+    // List tab — Already Tagged History
+    el.inputSearchTagged.addEventListener('input', () => {
+      state.taggedSearchQuery = el.inputSearchTagged.value;
+      renderTaggedList();
+    });
+
+    el.taggedList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.profile-item-remove');
+      if (!btn) return;
+      const { username, postKey } = btn.dataset;
+      if (state.taggedHistory[postKey]?.users && username in state.taggedHistory[postKey].users) {
+        delete state.taggedHistory[postKey].users[username];
+        if (Object.keys(state.taggedHistory[postKey].users).length === 0) {
+          delete state.taggedHistory[postKey];
+        }
+        await saveTaggedHistory();
+        renderAll();
+        showFeedback(`@${username} liberado para ser marcado novamente.`, 'info');
+      }
+    });
+
+    el.btnCopyTagged.addEventListener('click', async () => {
+      const entries = getTaggedEntriesFlattened();
+      if (entries.length === 0) {
+        showFeedback('Nenhum perfil marcado para copiar.', 'error');
+        return;
+      }
+      const unique = Array.from(new Set(entries.map((item) => `@${item.username}`)));
+      try {
+        await navigator.clipboard.writeText(unique.join('\n'));
+        showFeedback(`${unique.length} perfis já marcados copiados.`, 'success');
+      } catch (_) {
+        showFeedback('Não foi possível copiar automaticamente.', 'error');
+      }
+    });
+
+    el.btnClearPostTagged.addEventListener('click', async () => {
+      if (!state.currentPostKey || !state.taggedHistory[state.currentPostKey]) return;
+      delete state.taggedHistory[state.currentPostKey];
+      await saveTaggedHistory();
+      renderAll();
+      showFeedback('Histórico de marcados desta publicação limpo.', 'info');
+    });
+
+    el.btnClearTagged.addEventListener('click', async () => {
+      if (Object.keys(state.taggedHistory).length === 0) return;
+      state.taggedHistory = {};
+      await saveTaggedHistory();
+      renderAll();
+      showFeedback('Todo o histórico de perfis marcados foi limpo.', 'info');
+    });
+
+    // Run tab — Anti-repeat settings
+    el.toggleSkipTagged.addEventListener('change', async () => {
+      state.settings.skipAlreadyTagged = el.toggleSkipTagged.checked;
+      el.skipScopeWrap.classList.toggle('hidden', !state.settings.skipAlreadyTagged);
+      await saveSettings();
+      renderAll();
+    });
+
+    el.scopeButtons.forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        state.settings.skipScope = btn.dataset.scope;
+        el.scopeButtons.forEach((b) => b.classList.toggle('active', b === btn));
+        await saveSettings();
+        renderAll();
+      });
     });
 
     // Run tab settings
@@ -751,6 +1042,10 @@
           state.progress = msg.progress;
         }
         renderRunningState();
+      }
+
+      if (msg.type === 'AMTECH_HISTORY_UPDATED') {
+        loadFromStorage().then(() => renderAll());
       }
     });
   }
